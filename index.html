@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hệ Thống Khóa Cửa Thông Minh</title>
+    <!-- Firebase App & Realtime Database SDK (v8) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 500px;
+            margin-bottom: 20px;
+        }
+
+        h2 {
+            margin-top: 0;
+            color: #333;
+            text-align: center;
+        }
+
+        .status-box {
+            font-size: 18px;
+            font-weight: bold;
+            text-align: center;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+
+        .status-open {
+            background-color: #d4edda;
+            color: #155724;
+        }
+
+        .status-closed {
+            background-color: #e2e3e5;
+            color: #383d41;
+        }
+
+        .alarm-box {
+            display: none;
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 2px solid #f5c6cb;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            margin-bottom: 15px;
+            animation: blink 1s infinite;
+        }
+
+        @keyframes blink {
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+
+        button {
+            padding: 12px 20px;
+            font-size: 16px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .btn-open {
+            background-color: #28a745;
+            color: white;
+        }
+
+        .btn-close {
+            background-color: #6c757d;
+            color: white;
+        }
+
+        .btn-dismiss {
+            background-color: #dc3545;
+            color: white;
+            font-weight: bold;
+            width: 100%;
+            margin-top: 10px;
+        }
+
+        button:hover {
+            opacity: 0.85;
+        }
+
+        ul {
+            list-style: none;
+            padding: 0;
+            max-height: 250px;
+            overflow-y: auto;
+        }
+
+        li {
+            padding: 8px 12px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- CẢNH BÁO CHỐNG TRỘM -->
+    <div class="card" id="alarmContainer" style="display:none;">
+        <div class="alarm-box" id="alarmBox">
+            ⚠️ CẢNH BÁO CHỐNG TRỘM! <br> Nhập sai 3 lần / Phát hiện xâm nhập bất hợp pháp!
+        </div>
+        <button class="btn-dismiss" onclick="dismissAlarm()">TẮT BÁO ĐỘNG TỪ XA</button>
+    </div>
+
+    <!-- BẢNG ĐIỀU KHIỂN CỬA -->
+    <div class="card">
+        <h2>Trạng Thái Cửa</h2>
+        <div id="doorStatus" class="status-box status-closed">Đang kiểm tra...</div>
+        <div class="btn-group">
+            <button class="btn-open" onclick="sendDoorCommand('OPEN')">MỞ CỬA</button>
+            <button class="btn-close" onclick="sendDoorCommand('CLOSE')">ĐÓNG CỬA</button>
+        </div>
+    </div>
+
+    <!-- LỊCH SỬ RA VÀO -->
+    <div class="card">
+        <h2>Lịch Sử Ra Vào</h2>
+        <ul id="logsList">
+            <li><span>Chưa có dữ liệu...</span></li>
+        </ul>
+    </div>
+
+    <script>
+        // 1. Cấu hình kết nối Firebase Realtime Database
+        const firebaseConfig = {
+            databaseURL: "https://my-project-eb44b-default-rtdb.firebaseio.com/"
+        };
+
+        // Khởi tạo Firebase
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        // 2. Lắng nghe trạng thái Cửa (DOOR_CONTROL/status)
+        database.ref('DOOR_CONTROL/status').on('value', (snapshot) => {
+            const status = snapshot.val();
+            const statusDiv = document.getElementById('doorStatus');
+            if (status === 'OPEN') {
+                statusDiv.innerText = 'CỬA ĐANG MỞ (OPEN)';
+                statusDiv.className = 'status-box status-open';
+            } else {
+                statusDiv.innerText = 'CỬA ĐANG ĐÓNG (CLOSED)';
+                statusDiv.className = 'status-box status-closed';
+            }
+        });
+
+        // 3. Lắng nghe trạng thái Báo động (ALARM/isAlarm)
+        database.ref('ALARM/isAlarm').on('value', (snapshot) => {
+            const isAlarm = snapshot.val();
+            const alarmContainer = document.getElementById('alarmContainer');
+            const alarmBox = document.getElementById('alarmBox');
+
+            if (isAlarm === true) {
+                alarmContainer.style.display = 'block';
+                alarmBox.style.display = 'block';
+            } else {
+                alarmContainer.style.display = 'none';
+                alarmBox.style.display = 'none';
+            }
+        });
+
+        // 4. Lắng nghe Lịch sử ra vào (LOGS)
+        database.ref('LOGS').limitToLast(10).on('value', (snapshot) => {
+            const logsList = document.getElementById('logsList');
+            logsList.innerHTML = '';
+
+            const logs = [];
+            snapshot.forEach((childSnapshot) => {
+                logs.unshift(childSnapshot.val()); // Đưa nhật ký mới nhất lên đầu
+            });
+
+            logs.forEach((log) => {
+                const li = document.createElement('li');
+                const date = log.timestamp ? new Date(log.timestamp * 1000).toLocaleString('vi-VN') : 'N/A';
+                li.innerHTML = `<span><b>${log.method || 'N/A'}:</b> ${log.status || ''}</span> <span>${date}</span>`;
+                logsList.appendChild(li);
+            });
+        });
+
+        // 5. Hàm gửi lệnh Mở/Đóng cửa lên Firebase
+        function sendDoorCommand(cmd) {
+            const btnOpen = document.querySelector('.btn-open');
+            const btnClose = document.querySelector('.btn-close');
+
+            // Vô hiệu hóa tạm thời để tránh spam click
+            btnOpen.disabled = true;
+            btnClose.disabled = true;
+
+            database.ref('DOOR_CONTROL/command').set(cmd).then(() => {
+                setTimeout(() => {
+                    btnOpen.disabled = false;
+                    btnClose.disabled = false;
+                }, 500);
+            });
+        }
+
+        // 6. Hàm gửi lệnh Tắt báo động từ xa
+        function dismissAlarm() {
+            database.ref('ALARM/dismiss').set(true);
+        }
+    </script>
+</body>
+
+</html>
